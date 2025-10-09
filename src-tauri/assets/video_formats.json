@@ -1,0 +1,15 @@
+{
+  "formats": [
+    { "group": "PTC", "name": "BS", "width": 484, "height": 352, "duration_sec": 8,  "max_mb": 10 },
+    { "group": "PTC", "name": "SS", "width": 676, "height": 468, "duration_sec": 8,  "max_mb": 15 },
+    { "group": "PTC", "name": "MUPI 1", "width": 384, "height": 576, "duration_sec": 8,  "max_mb": 10 },
+    { "group": "PTC", "name": "MUPI 2", "width": 504, "height": 792, "duration_sec": 8,  "max_mb": 10 },
+
+    { "group": "METRO", "name": "LCD", "width": 1080, "height": 1920, "duration_sec": 10, "max_mb": 20 },
+    { "group": "METRO", "name": "LED", "width": 384, "height": 496, "duration_sec": 10, "max_mb": 10 },
+
+    { "group": "SM", "name": "SM-1408x960",  "width": 1408, "height": 960,  "duration_sec": 10, "max_mb": 20 },
+    { "group": "SM", "name": "SM-1408x1024", "width": 1408, "height": 1024, "duration_sec": 10, "max_mb": 20 }
+  ]
+}
+

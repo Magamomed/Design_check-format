@@ -35,7 +35,8 @@
       "icons/icon.ico"
     ],
     "resources": [
-      "assets/formats.json"
+      "assets/formats.json",
+      "assets/video_formats.json"
     ],
     "fileAssociations": [
       {

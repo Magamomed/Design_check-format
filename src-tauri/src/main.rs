@@ -1,12 +1,15 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use tauri::{command, AppHandle, Manager, Emitter};
+use tauri::{command, AppHandle, Manager};
 use imagesize::size;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::io::BufReader;
 use exif::{In, Tag, Value};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+use std::thread::sleep;
 
 #[derive(Serialize, Deserialize)]
 struct Format {
@@ -34,6 +37,16 @@ struct ImageResult {
     format: String,
     width_cm: Option<f32>,   // Добавлено
     height_cm: Option<f32>,  // Добавлено
+}
+
+#[derive(Serialize)]
+struct VideoResult {
+    file: String,
+    width: u32,
+    height: u32,
+    duration_sec: Option<u32>,
+    fps: Option<u32>,
+    format: String,
 }
 
 fn get_image_dpi(path: &str) -> Option<u32> {
@@ -133,6 +146,25 @@ fn get_formats_path(app: &AppHandle) -> Result<PathBuf, String> {
         // Production режим
         app.path()
             .resolve("assets/formats.json", tauri::path::BaseDirectory::Resource)
+            .map_err(|e| format!("Failed to resolve resource path: {}", e))
+    }
+}
+
+fn get_video_formats_path(app: &AppHandle) -> Result<PathBuf, String> {
+    if cfg!(debug_assertions) {
+        let exe_dir = std::env::current_exe()
+            .map_err(|e| format!("Failed to get exe path: {}", e))?
+            .parent()
+            .ok_or("Failed to get parent directory")?
+            .to_path_buf();
+        let project_root = exe_dir
+            .parent()
+            .and_then(|p| p.parent())
+            .ok_or("Failed to find project root")?;
+        Ok(project_root.join("assets").join("video_formats.json"))
+    } else {
+        app.path()
+            .resolve("assets/video_formats.json", tauri::path::BaseDirectory::Resource)
             .map_err(|e| format!("Failed to resolve resource path: {}", e))
     }
 }
@@ -243,7 +275,7 @@ fn analyze_startup_args(app: AppHandle) -> Result<Vec<ImageResult>, String> {
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![get_image_formats, analyze_startup_args])
+        .invoke_handler(tauri::generate_handler![get_image_formats, analyze_startup_args, get_video_formats])
         .setup(|app| {
             println!("Dialog plugin initialized");
             let app_handle = app.handle();
@@ -253,4 +285,152 @@ fn main() {
         })
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[derive(Serialize, Deserialize)]
+struct VideoFormatRule {
+    group: String,      // PTC / METRO / SM
+    name: String,       // BS / SS / LCD ... or resolution alias
+    width: u32,
+    height: u32,
+    duration_sec: u32,  // строго
+    max_mb: u32,        // строго
+}
+
+#[derive(Serialize, Deserialize)]
+struct VideoFormatsConfig {
+    formats: Vec<VideoFormatRule>,
+}
+
+fn get_file_size_mb(path: &str) -> Option<u32> {
+    let meta = std::fs::metadata(path).ok()?;
+    Some(((meta.len() as f64) / (1024.0 * 1024.0)).ceil() as u32)
+}
+
+fn probe_video_with_ffprobe(path: &str) -> Result<(u32, u32, u32, Option<u32>), String> {
+    // Требуется установленный ffprobe в PATH
+    println!("[ffprobe] probing: {}", path);
+    let mut child = Command::new("ffprobe")
+        .arg("-v").arg("error")
+        .arg("-select_streams").arg("v:0")
+        .arg("-show_entries").arg("stream=width,height,avg_frame_rate")
+        .arg("-show_entries").arg("format=duration,size")
+        .arg("-of").arg("json")
+        .arg(path) 
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("Не удалось запустить ffprobe: {}", e))?;
+
+    let start = Instant::now();
+    loop {
+        if let Some(status) = child.try_wait().map_err(|e| format!("ffprobe wait error: {}", e))? {
+            let output = child.wait_with_output().map_err(|e| format!("ffprobe output error: {}", e))?;
+            if !status.success() {
+                let stderr = String::from_utf8_lossy(&output.stderr);
+                let stdout = String::from_utf8_lossy(&output.stdout);
+                println!("[ffprobe] status: {:?}", status);
+                println!("[ffprobe] stderr: {}", stderr);
+                println!("[ffprobe] stdout: {}", stdout);
+                return Err(format!("ffprobe вернул ошибку: {}", stderr));
+            }
+            let v: serde_json::Value = serde_json::from_slice(&output.stdout)
+                .map_err(|e| format!("Ошибка парсинга ffprobe JSON: {}", e))?;
+            let stream = v.get("streams").and_then(|s| s.get(0)).ok_or("Нет видеопотока")?;
+            let width = stream.get("width").and_then(|w| w.as_u64()).ok_or("Нет width")? as u32;
+            let height = stream.get("height").and_then(|h| h.as_u64()).ok_or("Нет height")? as u32;
+            let duration_f = v.get("format").and_then(|f| f.get("duration")).and_then(|d| d.as_str())
+                .and_then(|s| s.parse::<f64>().ok())
+                .ok_or("Нет duration")?;
+            let duration_sec = duration_f.round() as u32;
+            let fps_opt = stream.get("avg_frame_rate").and_then(|r| r.as_str()).and_then(|s| {
+                if s == "0/0" { return None; }
+                let parts: Vec<&str> = s.split('/').collect();
+                if parts.len() == 2 {
+                    if let (Ok(n), Ok(d)) = (parts[0].parse::<f64>(), parts[1].parse::<f64>()) {
+                        if d != 0.0 { return Some((n / d).round() as u32); }
+                    }
+                }
+                None
+            });
+            return Ok((width, height, duration_sec, fps_opt));
+        }
+
+        if start.elapsed() > Duration::from_secs(8) {
+            println!("[ffprobe] timeout, killing process");
+            let _ = child.kill();
+            return Err(String::from("ffprobe timeout"));
+        }
+        sleep(Duration::from_millis(100));
+    }
+}
+
+#[command]
+fn get_video_formats(app: AppHandle, paths: Vec<String>) -> Result<Vec<VideoResult>, String> {
+    println!("[video] Received paths: {:?}", paths);
+    // читаем правила
+    let rules_path = get_video_formats_path(&app)?;
+    println!("[video] Reading rules from: {:?}", rules_path);
+    let json = fs::read_to_string(&rules_path)
+        .map_err(|e| format!("Failed to read video_formats.json from {:?}: {}", rules_path, e))?;
+    let cfg: VideoFormatsConfig = serde_json::from_str(&json)
+        .map_err(|e| format!("Failed to parse video JSON: {}", e))?;
+
+    let mut results: Vec<VideoResult> = Vec::new();
+    for path in paths {
+        println!("[video] Processing: {}", path);
+        // формат файла должен быть MP4
+        let ext = Path::new(&path).extension().and_then(|e| Some(e.to_string_lossy().to_lowercase()));
+        if ext.as_deref() != Some("mp4") {
+            results.push(VideoResult { file: path, width: 0, height: 0, duration_sec: None, fps: None, format: "Ошибка: только MP4".into() });
+            continue;
+        }
+
+        // читаем mp4 метаданные через ffprobe
+        let (width, height, dur_sec, fps_val) = match probe_video_with_ffprobe(&path) {
+            Ok(m) => m,
+            Err(e) => {
+                results.push(VideoResult { file: path, width: 0, height: 0, duration_sec: None, fps: None, format: format!("Ошибка ffprobe: {}", e) });
+                continue;
+            }
+        };
+        println!("[video] Meta width={} height={} duration={}s fps={:?}", width, height, dur_sec, fps_val);
+        let duration_sec = Some(dur_sec);
+        let fps = fps_val;
+
+        let size_mb = get_file_size_mb(&path);
+
+        // сопоставляем с правилами: строгое совпадение px; длительность в диапазоне [7с; rule.duration_sec], лимит по размеру
+        let mut matched = "Неизвестный формат".to_string();
+        for rule in &cfg.formats {
+            if width == rule.width && height == rule.height {
+                // длительность: не меньше 7с и не больше rule.duration_sec
+                let (dur_min_ok, dur_max_ok) = if let Some(d) = duration_sec { (d >= 7, d <= rule.duration_sec) } else { (false, false) };
+                let size_ok = size_mb.map(|m| m <= rule.max_mb).unwrap_or(false);
+                if dur_min_ok && dur_max_ok && size_ok {
+                    matched = format!("{} {} — OK", rule.group, rule.name);
+                } else if !dur_min_ok {
+                    matched = format!("{} {} — Ошибка: длительность < 7с", rule.group, rule.name);
+                } else if !dur_max_ok {
+                    matched = format!("{} {} — Ошибка: длительность > {}с", rule.group, rule.name, rule.duration_sec);
+                } else if !size_ok {
+                    matched = format!("{} {} — Ошибка: размер > {} МБ", rule.group, rule.name, rule.max_mb);
+                }
+                break;
+            }
+        }
+
+        results.push(VideoResult {
+            file: path,
+            width,
+            height,
+            duration_sec,
+            fps,
+            format: matched,
+        });
+        println!("[video] Result: {}x{} {}s => {}", width, height, duration_sec.unwrap_or(0), results.last().unwrap().format);
+    }
+
+    Ok(results)
 }

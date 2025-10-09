@@ -379,3 +379,62 @@
     color: #4b5563;
   }
 }
+
+/* Бейджи для видео */
+.badge-video-success {
+  background-color: #e0f2fe; /* Светло-голубой фон */
+  color: #1e40af; /* Тёмно-синий текст */
+  border-color: #bfdbfe;
+}
+
+.badge-video-error {
+  background-color: #fee2e2; /* Светло-красный фон */
+  color: #991b1b; /* Тёмно-красный текст */
+  border-color: #fecaca;
+}
+
+.badge-video-warning {
+  background-color: #fef3c7; /* Светло-жёлтый фон */
+  color: #92400e; /* Тёмно-оранжевый текст */
+  border-color: #fde68a;
+}
+
+/* Заголовки карточек для видео */
+.video-success-header {
+  background-color: #3b82f6; /* Голубой для успешных видео */
+  color: white;
+}
+
+.video-error-header {
+  background-color: #ef4444; /* Красный для неуспешных видео */
+  color: white;
+}
+
+/* Тёмная тема */
+@media (prefers-color-scheme: dark) {
+  .badge-video-success {
+    background-color: #f9fafb; /* Тёмно-голубой */
+    color: #15803d;
+    border-color: #2563eb;
+  }
+
+  .badge-video-error {
+    background-color: #7f1d1d; /* Тёмно-красный */
+    color: #fecaca;
+    border-color: #b91c1c;
+  }
+
+  .badge-video-warning {
+    background-color: #78350f; /* Тёмно-оранжевый */
+    color: #fed7aa;
+    border-color: #c2410c;
+  }
+
+  .video-success-header {
+    background-color: #4a136f; /* Тёмно-голубой */
+  }
+
+  .video-error-header {
+    background-color: #b91c1c; /* Тёмно-красный */
+  }
+}

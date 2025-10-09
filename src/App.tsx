@@ -16,9 +16,19 @@ interface ImageResult {
   height_cm?: number;
 }
 
+interface VideoResult {
+  file: string;
+  width: number;
+  height: number;
+  duration_sec?: number;
+  fps?: number;
+  format: string;
+}
+
 function App() {
   const [results, setResults] = useState<ImageResult[]>([]);
   const [isLoading, setIsLoading] = useState(false);
+  const [videoResults, setVideoResults] = useState<VideoResult[]>([]);
 
   useEffect(() => {
     const unlistenPromise = listen<ImageResult[]>("image-results", (event) => {
@@ -31,7 +41,6 @@ function App() {
   }, []);
 
   useEffect(() => {
-    // При старте пробуем обработать файл, если приложение было запущено через "Открыть с помощью"
     (async () => {
       try {
         const initial = await invoke<ImageResult[]>("analyze_startup_args");
@@ -67,8 +76,32 @@ function App() {
     }
   };
 
+  const handleTauriVideoDialog = async () => {
+    setIsLoading(true);
+    try {
+      const files = await open({
+        multiple: true,
+        filters: [{ name: "MP4", extensions: ["mp4"] }],
+      });
+
+      if (!Array.isArray(files) || files.length === 0) {
+        setIsLoading(false);
+        return;
+      }
+
+      const result = await invoke<VideoResult[]>("get_video_formats", { paths: files });
+      setVideoResults(result);
+    } catch (error) {
+      console.error("Ошибка при анализе видео:", error);
+      alert("Ошибка при анализе видео: " + error);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   const clearResults = () => {
     setResults([]);
+    setVideoResults([]);
   };
 
   const getStatusClass = (format: string) => {
@@ -85,17 +118,22 @@ function App() {
   const recognizedResults = results.filter(r => !r.format.includes("Неизвестный") && !r.format.includes("Ошибка"));
   const unknownResults = results.filter(r => r.format.includes("Неизвестный") || r.format.includes("Ошибка"));
 
+  const recognizedVideoResults = videoResults.filter(r => r.format.includes("— OK"));
+  const unknownVideoResults = videoResults.filter(r => !r.format.includes("— OK"));
+
+  // Проверяем есть ли хоть какие-то результаты
+  const hasAnyResults = results.length > 0 || videoResults.length > 0;
+
   return (
     <div className="app-container">
       <div className="content-wrapper">
         <div className="header">
-          <h1 className="title">Анализ форматов изображений</h1>
+          <h1 className="title">Анализ форматов изображений и видео</h1>
           <p className="subtitle">
-            Проверка соответствия размеров и DPI стандартам наружной рекламы
+            Проверка соответствия размеров, DPI и критериев форматов
           </p>
         </div>
 
-        
         <div className="button-group">
           <button
             onClick={handleTauriDialog}
@@ -116,8 +154,29 @@ function App() {
               </>
             )}
           </button>
+
+          <button
+            onClick={handleTauriVideoDialog}
+            disabled={isLoading}
+            className="btn btn-primary"
+          >
+            {isLoading ? (
+              <>
+                <div className="spinner"></div>
+                Анализ...
+              </>
+            ) : (
+              <>
+                <svg className="icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14" />
+                  <rect x="3" y="6" width="12" height="12" rx="2" ry="2" />
+                </svg>
+                Выбрать видео (MP4)
+              </>
+            )}
+          </button>
           
-          {results.length > 0 && (
+          {hasAnyResults && (
             <button onClick={clearResults} className="btn btn-secondary">
               <svg className="icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
@@ -127,30 +186,49 @@ function App() {
           )}
         </div>
 
-        
-        {results.length > 0 ? (
+        {hasAnyResults ? (
           <div className="results-container">
-            {/* Статистика */}
-            <div className="stats-card">
-              <div className="stat-item">
-                <div className="stat-value">{results.length}</div>
-                <div className="stat-label">Всего файлов</div>
+            {/* Статистика для изображений */}
+            {results.length > 0 && (
+              <div className="stats-card">
+                <div className="stat-item">
+                  <div className="stat-value">{results.length}</div>
+                  <div className="stat-label">Изображений</div>
+                </div>
+                <div className="stat-item stat-success">
+                  <div className="stat-value">{recognizedResults.length}</div>
+                  <div className="stat-label">Распознано</div>
+                </div>
+                <div className="stat-item stat-error">
+                  <div className="stat-value">{unknownResults.length}</div>
+                  <div className="stat-label">Не распознано</div>
+                </div>
               </div>
-              <div className="stat-item stat-success">
-                <div className="stat-value">{recognizedResults.length}</div>
-                <div className="stat-label">Распознано</div>
-              </div>
-              <div className="stat-item stat-error">
-                <div className="stat-value">{unknownResults.length}</div>
-                <div className="stat-label">Не распознано</div>
-              </div>
-            </div>
+            )}
 
-            {/* Распознанные форматы */}
+            {/* Статистика для видео */}
+            {videoResults.length > 0 && (
+              <div className="stats-card">
+                <div className="stat-item">
+                  <div className="stat-value">{videoResults.length}</div>
+                  <div className="stat-label">Видео</div>
+                </div>
+                <div className="stat-item stat-success">
+                  <div className="stat-value">{recognizedVideoResults.length}</div>
+                  <div className="stat-label">Соответствуют</div>
+                </div>
+                <div className="stat-item stat-error">
+                  <div className="stat-value">{unknownVideoResults.length}</div>
+                  <div className="stat-label">Не соответствуют</div>
+                </div>
+              </div>
+            )}
+
+            {/* Распознанные изображения */}
             {recognizedResults.length > 0 && (
               <div className="results-card">
                 <div className="card-header success-header">
-                  ✓ Распознанные форматы ({recognizedResults.length})
+                  ✓ Распознанные форматы изображений ({recognizedResults.length})
                 </div>
                 <div className="table-wrapper">
                   <table className="results-table">
@@ -204,11 +282,11 @@ function App() {
               </div>
             )}
 
-            {/* Нераспознанные форматы */}
+            {/* Нераспознанные изображения */}
             {unknownResults.length > 0 && (
               <div className="results-card">
                 <div className="card-header error-header">
-                  ✗ Нераспознанные форматы ({unknownResults.length})
+                  ✗ Нераспознанные форматы изображений ({unknownResults.length})
                 </div>
                 <div className="table-wrapper">
                   <table className="results-table">
@@ -261,6 +339,98 @@ function App() {
                 </div>
               </div>
             )}
+
+            {/* Видео — соответствуют критериям */}
+            {recognizedVideoResults.length > 0 && (
+              <div className="results-card">
+                <div className="card-header video-success-header">
+                  ✓ Видео — соответствуют критериям ({recognizedVideoResults.length})
+                </div>
+                <div className="table-wrapper">
+                  <table className="results-table">
+                    <thead>
+                      <tr>
+                        <th>Файл</th>
+                        <th className="text-center">Размер (px)</th>
+                        <th className="text-center">Длительность</th>
+                        <th className="text-center">FPS</th>
+                        <th>Статус</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {recognizedVideoResults.map((result, index) => (
+                        <tr key={index}>
+                          <td>
+                            <div className="file-cell">
+                              <svg className="icon-success" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                              </svg>
+                              <span className="file-name" title={result.file}>
+                                {result.file.split(/[\\/]/).pop()}
+                              </span>
+                            </div>
+                          </td>
+                          <td className="text-center mono">
+                            {result.width} × {result.height}
+                          </td>
+                          <td className="text-center mono">{result.duration_sec ?? "—"} сек</td>
+                          <td className="text-center mono">{result.fps ?? "—"}</td>
+                          <td>
+                            <span className="badge badge-video-success">{result.format}</span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {/* Видео — не соответствуют */}
+            {unknownVideoResults.length > 0 && (
+              <div className="results-card">
+                <div className="card-header video-error-header">
+                  ✗ Видео — не соответствуют критериям ({unknownVideoResults.length})
+                </div>
+                <div className="table-wrapper">
+                  <table className="results-table">
+                    <thead>
+                      <tr>
+                        <th>Файл</th>
+                        <th className="text-center">Размер (px)</th>
+                        <th className="text-center">Длительность</th>
+                        <th className="text-center">FPS</th>
+                        <th>Статус</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {unknownVideoResults.map((result, index) => (
+                        <tr key={index}>
+                          <td>
+                            <div className="file-cell">
+                              <svg className="icon-error" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2m7-2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                              </svg>
+                              <span className="file-name" title={result.file}>
+                                {result.file.split(/[\\/]/).pop()}
+                              </span>
+                            </div>
+                          </td>
+                          <td className="text-center mono">
+                            {result.width} × {result.height}
+                          </td>
+                          <td className="text-center mono">{result.duration_sec ?? "—"} сек</td>
+                          <td className="text-center mono">{result.fps ?? "—"}</td>
+                          <td>
+                            <span className={`badge badge-video ${getStatusClass(result.format)}`}>{result.format}</span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
           </div>
         ) : (
           <div className="empty-state">
@@ -269,7 +439,7 @@ function App() {
             </svg>
             <h3 className="empty-title">Файлы не выбраны</h3>
             <p className="empty-text">
-              Нажмите кнопку "Выбрать изображения" для начала анализа
+              Выберите изображения или видео для начала анализа
             </p>
           </div>
         )}

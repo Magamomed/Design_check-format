@@ -19,3 +19,4 @@ tauri-plugin-shell = "2.3.1"
 image = "0.25.8"
 exif = { version = "0.6", package = "kamadak-exif" }
 png = "0.17"
+mp4 = "0.14"
