@@ -38,6 +38,9 @@
       "assets/formats.json",
       "assets/video_formats.json"
     ],
+    "externalBin": [
+      "bin/ffprobe.exe"
+    ],
     "fileAssociations": [
       {
         "ext": ["tif", "tiff"],

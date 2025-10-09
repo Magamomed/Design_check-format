@@ -91,9 +91,14 @@ function App() {
 
       const result = await invoke<VideoResult[]>("get_video_formats", { paths: files });
       setVideoResults(result);
+      console.log("Video analysis result:", result); 
     } catch (error) {
       console.error("Ошибка при анализе видео:", error);
-      alert("Ошибка при анализе видео: " + error);
+      alert("Ошибка при анализе видео: " + (error as Error).message);
+  
+      if ((error as any).message.includes("ffprobe")) {
+        console.error("Проверьте наличие ffprobe.exe в bin/ или его настройки в tauri.conf.json");
+      }
     } finally {
       setIsLoading(false);
     }

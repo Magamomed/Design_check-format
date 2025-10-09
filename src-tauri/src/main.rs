@@ -310,7 +310,8 @@ fn get_file_size_mb(path: &str) -> Option<u32> {
 fn probe_video_with_ffprobe(path: &str) -> Result<(u32, u32, u32, Option<u32>), String> {
     // Требуется установленный ffprobe в PATH
     println!("[ffprobe] probing: {}", path);
-    let mut child = Command::new("ffprobe")
+    let ffprobe_cmd = if cfg!(debug_assertions) { "ffprobe" } else { "ffprobe.exe" };
+    let mut child = Command::new(ffprobe_cmd)
         .arg("-v").arg("error")
         .arg("-select_streams").arg("v:0")
         .arg("-show_entries").arg("stream=width,height,avg_frame_rate")

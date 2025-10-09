@@ -1,15 +1,32 @@
 {
-  "$schema": "../gen/schemas/capabilities.json",
+  "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Default permissions for the application",
+  "description": "Capability for the main window",
   "windows": ["main"],
   "permissions": [
-    "dialog:allow-open",
-    "dialog:default",
     "core:default",
-    "core:window:allow-create",
-    "core:window:allow-show",
-    "core:window:allow-hide",
-    "core:event:default"
+    "shell:allow-open",
+    "dialog:default",
+    "shell:default",
+    {
+      "identifier": "shell:allow-execute",
+      "allow": [
+        {
+          "name": "bin/ffprobe.exe",
+          "cmd": "ffprobe",
+          "args": true
+        }
+      ]
+    },
+    {
+      "identifier": "shell:allow-spawn",
+      "allow": [
+        {
+          "name": "bin/ffprobe.exe",
+          "cmd": "ffprobe",
+          "args": true
+        }
+      ]
+    }
   ]
 }
